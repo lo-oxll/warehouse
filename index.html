@@ -61,7 +61,7 @@ td button{padding:4px 8px;font-size:13px;margin:2px}
 <button class="big" onclick="send('r')">حفظ الاستلام</button></section>
 
 <section data-p="out" class="card" hidden><h2 id="otitle">إصدار مخزني</h2>
-<div class="two" id="itwo"><label>رقم مستند الإصدار<input id="idoc"></label><label>تاريخ الإصدار<input id="idate" type="date"></label></div>
+<div class="two" id="itwo"><label><span id="doclbl">رقم مستند الإصدار</span><input id="idoc"></label><label>تاريخ الإصدار<input id="idate" type="date"></label></div>
 <div id="ilines"></div>
 <button class="alt" onclick="addLine('i')">+ إضافة مادة</button>
 <label id="tol">من المستلم<input id="ito"></label>
@@ -105,7 +105,7 @@ td button{padding:4px 8px;font-size:13px;margin:2px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 // ⬇️ الصق هنا رابط النشر من Apps Script (ينتهي بـ /exec)
-const API = 'https://script.google.com/macros/s/AKfycbxlCNdG7w-0IxcLylvrO4S2rfDWl9zXIhC4s2B6cf9WuImwexDBDcGHzw8aau0Sqp5g/exec';
+const API = 'PASTE_EXEC_URL_HERE';
 let cred, data, pending, pendingStock, tab;
 const $ = id => document.getElementById(id);
 const say = t => $('msg').textContent = t;
@@ -266,10 +266,13 @@ function show() {
   $('ul').replaceChildren(new Option('مستخدم جديد', ''), ...data.users.map(u => new Option(u.name)));
   const boss = role === 'محاسب';
   const keep = role === 'أمين';
-  $('tol').hidden = !keep; $('itwo').hidden = keep;
-  $('otitle').textContent = keep ? 'تسليم مادة' : 'إصدار مخزني';
-  $('save').textContent = keep ? 'حفظ' : 'حفظ الإصدار';
-  if (keep) [...$('nav').children].forEach(b => { if (b.dataset.t === 'out') b.textContent = 'تسليم مادة'; });
+  // الأمين والمسؤول يسلمان بنفس الشاشة، والمسؤول يختار التاريخ
+  const give = role !== 'محاسب';
+  $('tol').hidden = !give; $('itwo').hidden = keep;
+  $('doclbl').textContent = give ? 'رقم المستند (اختياري)' : 'رقم مستند الإصدار';
+  $('otitle').textContent = give ? 'تسليم مادة' : 'إصدار مخزني';
+  $('save').textContent = give ? 'حفظ' : 'حفظ الإصدار';
+  if (give) [...$('nav').children].forEach(b => { if (b.dataset.t === 'out') b.textContent = 'تسليم مادة'; });
   drawGave();
   if (role === 'مسؤول') { $('ur').value = 'أمين'; $('ur').disabled = true; }
   if (!boss) [...$('nav').children].forEach(b => { if (b.dataset.t === 'stock') b.textContent = 'الجرد الفعلي'; });
@@ -288,7 +291,7 @@ function addLine(p) {
   const box = (ph, list, mode) => { const i = el('input', '', d); i.placeholder = ph; if (list) i.setAttribute('list', list); if (mode) i.inputMode = mode; i.autocomplete = 'off'; return i; };
   const c = box('الرقم المخزني', 'codes', 'numeric'), n = box('اسم المادة'), q = box('العدد', '', 'decimal');
   const sugg = el('div', '', d, 'sugg');
-  const simple = p === 'i' && data.me.role === 'أمين';
+  const simple = p === 'i' && data.me.role !== 'محاسب';
   if (simple) { c.hidden = true; d.classList.add('simple'); }
   const extra = el('div', '', d, 'extra'), info = el('span', '', extra), sel = el('select', '', extra);
   const del = el('button', 'حذف السطر', extra, 'alt');
@@ -332,9 +335,11 @@ function addLine(p) {
 function send(p) {
   const doc = $(p + 'doc').value.trim(), date = $(p + 'date').value;
   const got = [...$(p + 'lines').children].map(d => d.get()).filter(x => x !== null);
-  if (!(p === 'i' && data.me.role === 'أمين') && (!doc || !date)) return say('اكتب رقم المستند والتاريخ');
-  const keeper = data.me.role === 'أمين', to = p === 'i' && keeper ? $('ito').value.trim() : '';
-  if (p === 'i' && keeper && !to) return say('اكتب لمن أعطيت المواد');
+  const give = p === 'i' && data.me.role !== 'محاسب';
+  if (!give && (!doc || !date)) return say('اكتب رقم المستند والتاريخ');
+  if (give && data.me.role === 'مسؤول' && !date) return say('اختر التاريخ');
+  const to = give ? $('ito').value.trim() : '';
+  if (give && !to) return say('اكتب لمن أعطيت المواد');
   if (!got.length || got.includes(false)) return say('أكمل الرقم والاسم والعدد، واختر مخزن المادة الجديدة');
   const key = JSON.stringify([doc, date, got, to]);
   if (!sending[p] || sending[p].key !== key) sending[p] = { key: key, id: p + Date.now() + Math.random().toString(36).slice(2, 6) };
