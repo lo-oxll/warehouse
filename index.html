@@ -105,7 +105,7 @@ td button{padding:4px 8px;font-size:13px;margin:2px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 // ⬇️ الصق هنا رابط النشر من Apps Script (ينتهي بـ /exec)
-const API = 'https://script.google.com/macros/s/AKfycbxlCNdG7w-0IxcLylvrO4S2rfDWl9zXIhC4s2B6cf9WuImwexDBDcGHzw8aau0Sqp5g/exec';
+const API = 'PASTE_EXEC_URL_HERE';
 let cred, data, pending, pendingStock, tab;
 const $ = id => document.getElementById(id);
 const say = t => $('msg').textContent = t;
@@ -253,6 +253,7 @@ function options(sel, first) {
 }
 function show() {
   const role = data.me.role;
+  if (role === 'مدير') return showSup();
   const mine = role === 'محاسب' ? ['log','in','out','rec','stock','xl','users','stores'] : role === 'مسؤول' ? ['gave','out','log','stock','users'] : ['out','log','stock'];
   $('login').hidden = true; $('head').hidden = false;
   $('who').textContent = data.me.name + '، ' + (ROLES[role] || role);
@@ -512,4 +513,97 @@ function editForm(card, r) {
   };
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-</script></body></html>
+</script><style>
+#sup table{width:100%;border-collapse:collapse;font-size:14px;background:#fff}
+#sup th,#sup td{border:1px solid var(--line);padding:5px;text-align:right}
+#sup th{background:var(--navy);color:#fff}
+#sup .w{overflow-x:auto}#sup input,#sup select{width:auto;max-width:100%;margin:2px}
+@media print{header,#queue,.noprint,#msg{display:none!important}body{background:#fff}#sup .w{overflow:visible}#sup th{color:#000;background:#eee}}
+</style>
+<section id="sup" hidden></section>
+<script>
+(() => {
+let S, per = 'd', from = '', to = '', q = '', who = '';
+const call = (fn, args) => typeof api === 'function' ? api(fn, args) :
+  new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](cred, ...args));
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+const iso = d => d.toLocaleDateString('en-CA');
+function range(p) {
+  const a = new Date(), b = iso(a);
+  if (p === 'w') a.setDate(a.getDate() - a.getDay());  // الأسبوع يبدأ الأحد
+  if (p === 'm') a.setDate(1);
+  return p === 'c' ? [from || '0000', to || b] : [iso(a), b];
+}
+const within = (list, [a, b]) => list.filter(x => x.date.slice(0, 10) >= a && x.date.slice(0, 10) <= b);
+const live = r => within(S.moves, r).filter(x => x.state !== 'ملغي');
+function top(list, key) {
+  const t = {};
+  list.forEach(x => t[x[key] || '-'] = (t[x[key] || '-'] || 0) + x.qty);
+  return Object.entries(t).sort((a, b) => b[1] - a[1]).slice(0, 10);
+}
+const table = (h, rows) => rows.length ? '<div class="w"><table><tr>' + h.map(x => '<th>' + x + '</th>').join('') + '</tr>' +
+  rows.map(r => '<tr>' + r.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</table></div>' : '<p>لا يوجد</p>';
+
+function sections() {
+  const r = range(per), ps = ['d', 'w', 'm'].map(range);
+  const cnt = [
+    ['الإصدارات', ...ps.map(p => new Set(live(p).map(x => x.id.replace(/-\d+$/, ''))).size)],
+    ['الاستلامات', ...ps.map(p => new Set(within(S.receipts, p).map(x => x.batch || x.doc)).size)],
+    ['الراجع', ...ps.map(p => within(S.returns, p).length)]];
+  const logs = within(S.log, r).filter(x => (!who || x.name === who) && (x.op + x.details + x.name).includes(q));
+  return [
+    ['الملخص', ['', 'اليوم', 'الأسبوع', 'الشهر'], cnt],
+    ['أكثر المواد صرفاً', ['المادة', 'العدد'], top(live(r), 'item')],
+    ['أكثر المستلمين', ['المستلم', 'العدد'], top(live(r), 'to')],
+    ['حركات الإصدار', ['التاريخ', 'الأمين', 'المادة', 'العدد', 'المستلم', 'الحالة'], within(S.moves, r).map(x => [x.date, x.keeper, x.item, x.qty, x.to, x.state])],
+    ['الاستلامات', ['التاريخ', 'المادة', 'العدد', 'المستند'], within(S.receipts, r).map(x => [x.date, x.item, x.qty, x.doc])],
+    ['الراجع', ['التاريخ', 'المادة', 'العدد', 'أرجعه'], within(S.returns, r).map(x => [x.date, x.item, x.qty, x.by])],
+    ['مواد قرب النفاد', ['المادة', 'الرصيد', 'الحد الأدنى'], S.stock.filter(x => x.min !== '' && x.bal <= x.min).map(x => [x.item, x.bal, x.min])],
+    ['فروقات الجرد', ['التاريخ', 'المادة', 'الفعلي', 'النظام', 'الفرق', 'الجارد'], S.diffs.map(x => [x.date, x.item, x.qty, x.book, x.qty - x.book, x.by])],
+    ['فروقات المطابقة', ['التاريخ', 'المادة', 'العدد', 'الملاحظة'], S.moves.filter(x => x.state === 'فرق').map(x => [x.date, x.item, x.qty, x.note])],
+    ['حركات لم يدققها المحاسب', ['التاريخ', 'الأمين', 'المادة', 'العدد'], S.moves.filter(x => x.state === 'جديد').map(x => [x.date, x.keeper, x.item, x.qty])],
+    ['المعدلة والمحذوفة', ['التاريخ', 'من غيرها', 'العملية', 'التفاصيل'], within(S.log, r).filter(x => /تعديل حركة|حذف|إلغاء/.test(x.op)).map(x => [x.date, x.name, x.op, x.details])],
+    ['آخر ظهور', ['الاسم', 'الدور', 'آخر ظهور'], S.users.map(x => [x.name, x.role, x.seen])],
+    ['سجل الدخول والمحاولات الخاطئة', ['التاريخ', 'الاسم', 'اليوزر', 'النتيجة'], within(S.logins, r).map(x => [x.date, x.name, x.user, x.result])],
+    ['سجل العمليات', ['التاريخ', 'الاسم', 'العملية', 'التفاصيل'], logs.map(x => [x.date, x.name, x.op, x.details])]];
+}
+function paint() {
+  const names = { d: 'يومي', w: 'أسبوعي', m: 'شهري', c: 'فترة محددة' }, el = document.getElementById('sup'), r = range(per);
+  el.innerHTML = '<div class="noprint"><div class="bar">' + Object.keys(names).map(k => `<button class="${k === per ? '' : 'alt'}" data-p2="${k}">${names[k]}</button>`).join('') + '</div>' +
+    `<div>من <input type="date" id="sf" value="${r[0] > '0000' ? r[0] : ''}"> إلى <input type="date" id="st2" value="${r[1]}"></div>` +
+    '<div class="bar"><button id="spdf">تنزيل PDF</button><button class="alt" id="sxl">تنزيل Excel</button></div>' +
+    `<input id="sq2" placeholder="بحث في سجل العمليات" value="${esc(q)}"> <select id="sw"><option value="">كل الأسماء</option>${S.users.map(u => `<option ${u.name === who ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>` +
+    '<div><select id="mi">' + S.stock.map((x, i) => `<option value="${i}">${esc(x.item)} (${x.bal})</option>`).join('') + '</select><input id="mv" type="number" min="0" placeholder="الحد الأدنى"><button id="mb">حفظ الحد</button></div></div>' +
+    `<h2>تقرير ${names[per]}: ${r[0] > '0000' ? r[0] : 'البداية'} إلى ${r[1]}</h2>` +
+    sections().map(s => '<h3>' + s[0] + '</h3>' + table(s[1], s[2])).join('');
+  const on = (id, ev, f) => el.querySelector(id)['on' + ev] = f;
+  el.querySelectorAll('[data-p2]').forEach(b => b.onclick = () => { [from, to] = range(per); per = b.dataset.p2; paint(); });
+  ['#sf', '#st2'].forEach(i => on(i, 'change', () => { from = el.querySelector('#sf').value; to = el.querySelector('#st2').value; per = 'c'; paint(); }));
+  on('#sq2', 'change', e => { q = e.target.value.trim(); paint(); });
+  on('#sw', 'change', e => { who = e.target.value; paint(); });
+  on('#spdf', 'click', () => window.print());
+  on('#sxl', 'click', () => {
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    sections().forEach(s => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([s[1], ...s[2]]), s[0].slice(0, 31)));
+    XLSX.writeFile(wb, `تقرير_${r[0]}_${r[1]}.xlsx`);
+  });
+  on('#mb', 'click', async () => {
+    const x = S.stock[el.querySelector('#mi').value];
+    if (!x) return;
+    try { S = await call('setMin', [x.store, x.item, el.querySelector('#mv').value]); paint(); } catch (e) { say('تعذر الحفظ، حاول مرة ثانية'); }
+  });
+}
+window.showSup = async () => {
+  document.getElementById('login').hidden = true;
+  document.getElementById('head').hidden = false;
+  document.getElementById('who').textContent = 'صفحة الإشراف';
+  document.getElementById('nav').replaceChildren();
+  const el = document.getElementById('sup');
+  el.hidden = false;
+  try { S = await call('supervise', []); paint(); }
+  catch (e) { el.textContent = 'تعذر تحميل صفحة الإشراف. تأكد من الإنترنت ثم اضغط تحديث'; }
+};
+})();
+</script>
+</body></html>
