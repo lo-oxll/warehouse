@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1b2a5c"><title>إدارة المخازن</title>
+<style>
+:root{--navy:#1b2a5c;--blue:#2f47a8;--bg:#f2f4f9;--line:#d5daea}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#171d33;font:17px/1.6 Tahoma,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff}
+header .top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px}
+header button{background:none;border:0;color:#fff;border-radius:0;white-space:nowrap}
+nav{display:flex;overflow-x:auto}
+nav button{padding:10px 14px;border-bottom:4px solid transparent;opacity:.75}
+nav button.on{opacity:1;border-color:#8fa6ff}
+main{max-width:720px;margin:auto;padding:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px}
+h1,h2{margin:0;font-size:20px;color:var(--navy)}
+header h1{color:#fff;font-size:17px}
+label{display:block;margin-top:12px;font-weight:bold;font-size:15px}
+input,select{width:100%;padding:12px;font:inherit;border:1px solid #aab3d1;border-radius:8px;background:#fff;color:inherit}
+input:focus,select:focus{outline:3px solid #8fa6ff}
+input[readonly],select:disabled{background:#e8ebf5}
+button{font:inherit;font-weight:bold;padding:10px 16px;border:1px solid var(--blue);border-radius:8px;background:var(--blue);color:#fff;cursor:pointer}
+.big{width:100%;margin-top:18px;padding:14px;font-size:19px}
+.alt{background:#fff;color:var(--blue)}
+.bar{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.bar select{flex:1;width:auto;min-width:0}
+table{width:100%;border-collapse:collapse;background:#fff;margin-top:10px;font-size:15px}
+th{background:var(--navy);color:#fff;text-align:right}
+th,td{padding:9px 8px;border:1px solid var(--line);vertical-align:top}
+tr:nth-child(even) td{background:#f7f8fc}
+.row{background:#fff;border:1px solid var(--line);border-right:6px solid #c98a00;border-radius:8px;padding:10px 12px;margin-top:10px}
+.مطابق{border-right-color:#168253}.فرق{border-right-color:#b3261e}.ملغي{opacity:.5;border-right-color:#777}
+.row small{display:block;color:#566083}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.line{display:grid;grid-template-columns:1fr 1.6fr .8fr;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
+.line input{padding:10px 6px}
+.line .extra{grid-column:1/-1;font-size:14px;color:#566083;display:flex;gap:8px;align-items:center;justify-content:space-between}
+.line .extra select{padding:8px}
+td button{padding:4px 8px;font-size:13px;margin:2px}
+.line.simple{grid-template-columns:2.4fr 1fr}
+.sugg{grid-column:1/-1}
+.sugg button{display:block;width:100%;text-align:right;background:#fff;color:inherit;border-color:var(--line);margin-top:4px;font-weight:normal}
+#msg{position:fixed;bottom:16px;left:16px;right:16px;z-index:9;text-align:center;font-weight:bold;background:#fff3c4;border-radius:8px;padding:10px}
+#msg:empty,[hidden]{display:none!important}
+</style></head>
+<body>
+<header id="head" hidden><div class="top"><h1 id="who"></h1><div><button onclick="run('load',[])">تحديث</button><button onclick="location.reload()">خروج</button></div></div>
+<nav id="nav"></nav></header>
+<div id="msg"></div><main>
+<section id="queue" hidden></section>
+<section id="login" class="card"><h1>إدارة المخازن</h1>
+<label>رقم الهاتف<input id="name" type="tel" inputmode="numeric" autocomplete="username"></label>
+<label>الرمز السري<input id="pin" type="password" inputmode="numeric"></label>
+<button class="big" onclick="login()">دخول</button></section>
+
+<section data-p="in" class="card" hidden><h2>استلام مخزني</h2>
+<div class="two"><label>رقم مستند الاستلام<input id="rdoc"></label><label>تاريخ الاستلام<input id="rdate" type="date"></label></div>
+<div id="rlines"></div>
+<button class="alt" onclick="addLine('r')">+ إضافة مادة</button>
+<button class="big" onclick="send('r')">حفظ الاستلام</button></section>
+
+<section data-p="out" class="card" hidden><h2 id="otitle">إصدار مخزني</h2>
+<div class="two" id="itwo"><label>رقم مستند الإصدار<input id="idoc"></label><label>تاريخ الإصدار<input id="idate" type="date"></label></div>
+<div id="ilines"></div>
+<button class="alt" onclick="addLine('i')">+ إضافة مادة</button>
+<label id="tol">من المستلم<input id="ito"></label>
+<button class="big" id="save" onclick="send('i')">حفظ الإصدار</button></section>
+<datalist id="codes"></datalist><datalist id="names"></datalist><datalist id="items"></datalist>
+
+<section data-p="gave" hidden><div id="gave" style="overflow-x:auto"></div></section>
+
+<section data-p="log" hidden><input id="q" placeholder="ابحث: رقم، مادة، أمين، مستلم، تاريخ" oninput="draw()">
+<div class="bar"><select id="st" onchange="draw()"></select>
+<select id="sf" onchange="draw()"><option value="">كل الحالات</option><option>جديد</option><option>مطابق</option><option>فرق</option><option>ملغي</option></select></div>
+<div id="list"></div></section>
+
+<section data-p="rec" hidden><div id="rec"></div></section>
+
+<section data-p="stock" hidden><input id="sq" placeholder="ابحث بالرقم أو الاسم" oninput="drawStock()">
+<div class="bar"><select id="sv" onchange="drawStock()"></select><button class="alt" id="xport" onclick="exportStock()">تنزيل الجرد Excel</button></div>
+<button class="big" id="csave" onclick="saveCounts()">حفظ الجرد</button>
+<div id="stock"></div></section>
+
+<section data-p="xl" class="card" hidden><h2>استيراد مواد من Excel</h2>
+<p>لكل المخازن بملف واحد: رقم المخزن، الرقم المخزني، اسم المادة، العدد.<br>لمخزن واحد: الرقم المخزني، اسم المادة، العدد.<br>العدد يصير هو الرصيد الحالي.</p>
+<label>المخزن<select id="xs"></select></label>
+<label>الملف<input id="xf" type="file" accept=".xlsx,.xls,.csv"></label>
+<button class="big" onclick="importFile()">استيراد</button>
+<h2 style="margin-top:20px">الملفات المضافة</h2><div id="imports"></div></section>
+<section data-p="users" class="card" hidden><h2>المستخدمون</h2>
+<div id="ulist" style="overflow-x:auto"></div>
+<label>تعديل مستخدم<select id="ul" onchange="pickUser()"></select></label>
+<label>الاسم<input id="un"></label>
+<label>رقم الهاتف<input id="uh" type="tel" inputmode="numeric"></label>
+<label>الرمز<input id="up" inputmode="numeric"></label>
+<label>الدور<select id="ur"><option value="أمين">أمين المخزن</option><option value="مسؤول">مسؤول أمناء المخازن</option><option value="محاسب">محاسب سيطرة مخزنية</option></select></label>
+<div class="bar"><button onclick="saveUser(false)">حفظ</button><button class="alt" onclick="saveUser(true)">حذف</button></div></section>
+<section data-p="stores" class="card" hidden><h2>المخازن</h2>
+<label>تعديل مخزن<select id="wl" onchange="pickStore()"></select></label>
+<label>رقم المخزن<input id="wn"></label>
+<label>اسم المخزن<input id="wt"></label>
+<button class="big" onclick="saveStore()">حفظ المخزن</button></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+// ⬇️ الصق هنا رابط النشر من Apps Script (ينتهي بـ /exec)
+const API = 'https://script.google.com/macros/s/AKfycbxlCNdG7w-0IxcLylvrO4S2rfDWl9zXIhC4s2B6cf9WuImwexDBDcGHzw8aau0Sqp5g/exec';
+let cred, data, pending, pendingStock, tab;
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t;
+/** يحوّل أي خطأ إلى رسالة عربية */
+function arabic(e) {
+  const m = String(e && e.message || e).replace(/^\w*Error:\s*/, '');
+  if (/[\u0600-\u06FF]/.test(m) && !/Cannot|Exception|TypeError/.test(m)) return m;
+  if (/null|undefined/.test(m)) return 'أوراق النظام ناقصة. شغّل setup ثم انشر إصداراً جديداً';
+  if (/permission|authoriz/i.test(m)) return 'لا توجد صلاحية. شغّل setup ووافق على الأذونات';
+  if (/network|connection|server|timed? ?out/i.test(m)) return 'مشكلة بالاتصال. تأكد من الإنترنت وحاول مرة ثانية';
+  return 'حدث خطأ في النظام، حدّث الصفحة وحاول مرة ثانية';
+}
+
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+};
+/** العمليات التي تُحفظ على الجهاز إذا انقطع الاتصال */
+const OFFLINE = { issue: 'إصدار', receive: 'استلام', addCounts: 'جرد', addReturn: 'راجع', editMove: 'تعديل حركة', deleteMove: 'حذف حركة', setState: 'مطابقة أو إلغاء', saveStore: 'حفظ مخزن' };
+const TIMED = { issue: 1, addReturn: 1, addCounts: 1 };
+
+async function api(fn, args, who = cred) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 30000);
+  let r;
+  try {
+    const res = await fetch(API, { method: 'POST', body: JSON.stringify({ fn: fn, cred: who, args: args }), signal: stop.signal });
+    r = await res.json();
+  } catch (e) { throw { offline: true, message: 'network' }; }
+  finally { clearTimeout(timer); }
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+}
+
+async function hash(c) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(c.phone + '|' + c.pin));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+/** يحفظ آخر بيانات للعمل دون اتصال، بدون رموز المستخدمين */
+async function remember(d, c = cred) {
+  const copy = { ...d, users: d.users.map(u => ({ ...u, pin: '' })) };
+  store.set('data_' + c.phone, { key: await hash(c), data: copy });
+}
+
+const queue = () => store.get('queue', []);
+const mineQ = () => cred ? queue().filter(x => x.phone === cred.phone) : [];
+function enqueue(fn, args) {
+  const q = queue();
+  q.push({ qid: Date.now() + Math.random().toString(36).slice(2), phone: cred.phone, fn: fn, args: args, at: Date.now() });
+  if (!store.set('queue', q)) return false;
+  drawQueue();
+  return true;
+}
+const dropQ = id => { store.set('queue', queue().filter(x => x.qid !== id)); drawQueue(); };
+
+let flushing = false;
+/** يرسل المحفوظ بالترتيب. المرفوض من الخادم يبقى ظاهراً مع سببه */
+async function flush() {
+  if (flushing || !cred || !data || !navigator.onLine) return;
+  flushing = true;
+  let sent = 0;
+  try {
+    const who = cred;
+    for (const x of mineQ().filter(x => !x.error)) {
+      if (cred !== who) break;
+      try { data = await api(x.fn, x.args, who); await remember(data, who); dropQ(x.qid); sent++; }
+      catch (e) {
+        if (e.offline) break;
+        store.set('queue', queue().map(y => y.qid === x.qid ? { ...y, error: arabic(e) } : y));
+      }
+    }
+  } finally { flushing = false; drawQueue(); }
+  if (sent) { show(); say('أُرسل ' + sent + ' من المحفوظ ✅'); }
+}
+
+function describe(x) {
+  const a = x.args;
+  if (x.fn === 'issue') return a[2].map(l => l.item + ' (' + l.qty + ')').join('، ') + (a[4] ? ' ← ' + a[4] : '');
+  if (x.fn === 'receive') return a[2].map(l => l.name + ' (' + l.qty + ')').join('، ');
+  if (x.fn === 'addCounts') return a[0].length + ' مادة';
+  if (x.fn === 'addReturn') return 'العدد ' + a[1];
+  if (x.fn === 'editMove') return a[2] + ' (' + a[3] + ') ← ' + a[4];
+  return '';
+}
+function drawQueue() {
+  const box = $('queue'), q = mineQ();
+  box.replaceChildren(); box.hidden = !q.length;
+  if (!q.length) return;
+  el('h2', 'بانتظار الإرسال: ' + q.length, box);
+  q.forEach(x => {
+    const c = el('div', '', box, 'row' + (x.error ? ' فرق' : ''));
+    el('b', OFFLINE[x.fn] + ' ' + describe(x), c);
+    el('small', new Date(x.at).toLocaleString('ar-IQ') + (x.error ? ' | لم يُقبل: ' + x.error : ' | لم يصل بعد'), c);
+    const bar = el('div', '', c, 'bar');
+    if (x.error) el('button', 'إعادة المحاولة', bar).onclick = () => {
+      store.set('queue', queue().map(y => y.qid === x.qid ? { ...y, error: '' } : y)); drawQueue(); flush();
+    };
+    el('button', 'حذف', bar, 'alt').onclick = () => confirm('⚠️ لم تصل هذه العملية. إذا حذفتها تضيع نهائياً. متأكد؟') && dropQ(x.qid);
+  });
+}
+addEventListener('online', flush);
+setInterval(flush, 30000);
+
+let busy = false;
+async function run(fn, args, done) {
+  if (busy) return;
+  busy = true;
+  say('لحظة...'); $('save').disabled = true;
+  if (TIMED[fn]) args = [...args, ...Array(fn === 'issue' ? 5 - args.length : 0).fill(''), Date.now()];
+  try {
+    if (mineQ().some(x => !x.error)) await flush();
+    // ما دام هناك محفوظ لم يُرسل، تنضم العملية الجديدة خلفه حتى يبقى الترتيب
+    if (OFFLINE[fn] && mineQ().some(x => !x.error)) throw { offline: true };
+    data = await api(fn, args);
+    await remember(data);
+    say(''); show(); if (done) done();
+  } catch (e) {
+    if (e.offline && OFFLINE[fn] && data) {
+      if (enqueue(fn, args)) { if (done) done(); say('لا يوجد اتصال، حُفظ على الجهاز وسيُرسل لاحقاً'); }
+      else say('تعذر الحفظ على الجهاز');
+    } else if (e.offline && fn === 'load' && !data) {
+      const saved = store.get('data_' + cred.phone, null);
+      if (saved && saved.key === await hash(cred)) { data = saved.data; show(); say('تعمل دون اتصال'); }
+      else say('لا يوجد اتصال. أول دخول على هذا الجهاز يحتاج إنترنت');
+    } else say(arabic(e));
+  } finally { busy = false; $('save').disabled = false; drawQueue(); }
+  if (fn === 'load') flush();
+}
+function login() { cred = { phone: digits($('name').value.replace(/\s+/g, '')), pin: digits($('pin').value.trim()) };
+  if (!cred.phone || !cred.pin) return say('اكتب رقم هاتفك ورمزك'); run('load', []); }
+const TABS = { log: 'الحركات', out: 'إصدار مخزني', in: 'استلام مخزني', stock: 'الجرد والأرصدة', gave: 'من أعطى ولمن', rec: 'الاستلامات', xl: 'استيراد Excel', users: 'المستخدمون', stores: 'المخازن' };
+function open_(t) {
+  tab = t;
+  document.querySelectorAll('[data-p]').forEach(x => x.hidden = x.dataset.p !== t);
+  [...$('nav').children].forEach(b => b.className = b.dataset.t === t ? 'on' : '');
+}
+const codeOf = x => x.item.split(' - ')[0];
+const nameOf = x => x.item.split(' - ').slice(1).join(' - ');
+const label = id => { const w = data.stores.find(x => x.id === id); return w ? w.num + ' ' + w.name : id; };
+function options(sel, first) {
+  const old = $(sel).value;
+  $(sel).replaceChildren(...data.stores.map(w => new Option(label(w.id), w.id)));
+  if (first) $(sel).prepend(new Option(first[0], first[1]));
+  $(sel).value = old;
+  if ($(sel).selectedIndex < 0) $(sel).selectedIndex = 0;
+}
+function show() {
+  const role = data.me.role;
+  const mine = role === 'محاسب' ? ['log','in','out','rec','stock','xl','users','stores'] : role === 'مسؤول' ? ['gave','out','log','stock','users'] : ['out','log','stock'];
+  $('login').hidden = true; $('head').hidden = false;
+  $('who').textContent = data.me.name + '، ' + (ROLES[role] || role);
+  $('nav').replaceChildren(...mine.map(t => { const b = document.createElement('button'); b.textContent = TABS[t]; b.dataset.t = t; b.onclick = () => open_(t); return b; }));
+  $('codes').replaceChildren(...data.stock.map(x => new Option(nameOf(x), codeOf(x))));
+  $('names').replaceChildren(...data.stock.map(x => new Option(nameOf(x))));
+  $('items').replaceChildren(...data.stock.map(x => new Option(x.item)));
+  options('st', ['كل المخازن', '']); options('sv', ['كل المخازن', '']);
+  options('xs', ['كل المخازن (ملف واحد)', '*']);
+  $('wl').replaceChildren(new Option('مخزن جديد', ''), ...data.stores.map(w => new Option(label(w.id), w.id)));
+  $('ul').replaceChildren(new Option('مستخدم جديد', ''), ...data.users.map(u => new Option(u.name)));
+  const boss = role === 'محاسب';
+  const keep = role === 'أمين';
+  $('tol').hidden = !keep; $('itwo').hidden = keep;
+  $('otitle').textContent = keep ? 'تسليم مادة' : 'إصدار مخزني';
+  $('save').textContent = keep ? 'حفظ' : 'حفظ الإصدار';
+  if (keep) [...$('nav').children].forEach(b => { if (b.dataset.t === 'out') b.textContent = 'تسليم مادة'; });
+  drawGave();
+  if (role === 'مسؤول') { $('ur').value = 'أمين'; $('ur').disabled = true; }
+  if (!boss) [...$('nav').children].forEach(b => { if (b.dataset.t === 'stock') b.textContent = 'الجرد الفعلي'; });
+  $('csave').hidden = boss; $('xport').hidden = !boss;
+  const today = new Date().toLocaleDateString('en-CA');
+  ['rdate','idate'].forEach(i => { if (!$(i).value) $(i).value = today; });
+  drawRec(); draw(); drawStock(); drawUsers(); drawImports();
+  ['r','i'].forEach(p => { if (!$(p + 'lines').children.length) addLine(p); });
+  open_(mine.includes(tab) ? tab : mine[0]);
+}
+const ROLES = { 'محاسب': 'محاسب سيطرة مخزنية', 'مسؤول': 'مسؤول أمناء المخازن', 'أمين': 'أمين المخزن' };
+let sending = {};
+/** سطر مادة: الرقم يملأ الاسم والعكس، والمخزن يتحدد تلقائياً */
+function addLine(p) {
+  const d = el('div', '', $(p + 'lines'), 'line');
+  const box = (ph, list, mode) => { const i = el('input', '', d); i.placeholder = ph; if (list) i.setAttribute('list', list); if (mode) i.inputMode = mode; i.autocomplete = 'off'; return i; };
+  const c = box('الرقم المخزني', 'codes', 'numeric'), n = box('اسم المادة'), q = box('العدد', '', 'decimal');
+  const sugg = el('div', '', d, 'sugg');
+  const simple = p === 'i' && data.me.role === 'أمين';
+  if (simple) { c.hidden = true; d.classList.add('simple'); }
+  const extra = el('div', '', d, 'extra'), info = el('span', '', extra), sel = el('select', '', extra);
+  const del = el('button', 'حذف السطر', extra, 'alt');
+  sel.hidden = true;
+  del.onclick = () => { d.remove(); if (!$(p + 'lines').children.length) addLine(p); };
+  const fill = from => {
+    const m = data.stock.filter(x => from === c ? codeOf(x) === digits(c.value.trim()) : nameOf(x) === n.value.trim());
+    const x = m.length === 1 ? m[0] : null;
+    if (from === c) { if (x) n.value = nameOf(x); else if (n.readOnly) n.value = ''; n.readOnly = !!x; }
+    else if (x) { c.value = codeOf(x); }
+    d.found = x;
+    const fresh = !x && c.value.trim() && n.value.trim();
+    info.textContent = x ? label(x.store) + (data.me.role === 'محاسب' ? '، الرصيد ' + x.bal : '')
+      : !fresh ? '' : p === 'r' ? 'مادة جديدة، أين تدخلها؟' : 'المادة غير موجودة في أي مخزن';
+    sel.hidden = !(fresh && p === 'r');
+    if (!sel.hidden && !sel.options.length) sel.append(new Option('اختر المخزن', ''), ...data.stores.map(w => new Option(label(w.id), w.id)));
+  };
+  // اقتراحات تظهر من أول حرف
+  const suggest = () => {
+    const t = plain(n.value);
+    sugg.replaceChildren();
+    if (!t || n.readOnly) return;
+    const all = data.stock.filter(x => plain(x.item).includes(t))
+      .sort((a, b) => plain(nameOf(b)).startsWith(t) - plain(nameOf(a)).startsWith(t));
+    all.slice(0, 8).forEach(x => {
+      const b = el('button', nameOf(x) + ' (' + codeOf(x) + ')', sugg);
+      b.type = 'button';
+      b.onclick = () => { n.value = nameOf(x); c.value = codeOf(x); fill(c); sugg.replaceChildren(); q.focus(); };
+    });
+  };
+  c.oninput = () => { fill(c); sugg.replaceChildren(); };
+  n.oninput = () => { fill(n); suggest(); };
+  d.get = () => {
+    const x = d.found, code = digits(c.value.trim()), name = n.value.trim(), qty = digits(q.value.trim());
+    if (!code && !name && !qty) return null;
+    if (!(Number(qty) > 0) || !code || !name) return false;
+    if (p === 'i') return x ? { store: x.store, item: x.item, qty: qty } : false;
+    return x || sel.value ? { code: code, name: name, qty: qty, store: x ? x.store : sel.value } : false;
+  };
+}
+function send(p) {
+  const doc = $(p + 'doc').value.trim(), date = $(p + 'date').value;
+  const got = [...$(p + 'lines').children].map(d => d.get()).filter(x => x !== null);
+  if (!(p === 'i' && data.me.role === 'أمين') && (!doc || !date)) return say('اكتب رقم المستند والتاريخ');
+  const keeper = data.me.role === 'أمين', to = p === 'i' && keeper ? $('ito').value.trim() : '';
+  if (p === 'i' && keeper && !to) return say('اكتب لمن أعطيت المواد');
+  if (!got.length || got.includes(false)) return say('أكمل الرقم والاسم والعدد، واختر مخزن المادة الجديدة');
+  const key = JSON.stringify([doc, date, got, to]);
+  if (!sending[p] || sending[p].key !== key) sending[p] = { key: key, id: p + Date.now() + Math.random().toString(36).slice(2, 6) };
+  run(p === 'r' ? 'receive' : 'issue', p === 'r' ? [doc, date, got, sending[p].id] : [doc, date, got, sending[p].id, to], () => {
+    delete sending[p]; $(p + 'doc').value = ''; if (p === 'i') $('ito').value = ''; $(p + 'lines').replaceChildren(); addLine(p); say('تم الحفظ ✅');
+  });
+}
+function drawGave() {
+  table('gave', ['الأمين','المادة','العدد','المستلم','التاريخ'], data.rows.filter(r => r.state !== 'ملغي')
+    .map(r => [r.keeper, r.item, r.back ? r.qty + ' (راجع ' + r.back + ')' : r.qty, r.to || '-', r.docDate || r.date]));
+}
+/** يحدّث جدول المسؤول كل 30 ثانية دون أن يمسح ما يكتبه */
+setInterval(() => {
+  if (!data || data.me.role !== 'مسؤول' || tab !== 'gave' || document.hidden) return;
+  api('load', []).then(d => { data = d; remember(d); drawGave(); draw(); }).catch(() => {});
+}, 30000);
+function drawUsers() {
+  table('ulist', ['الاسم','الهاتف','الرمز','الدور',''], data.users.map(u => {
+    const b = document.createElement('div');
+    el('button', 'تعديل', b).onclick = () => { $('ul').value = u.name; pickUser(); $('un').focus(); };
+    el('button', 'حذف', b, 'alt').onclick = () => { $('ul').value = u.name; saveUser(true); };
+    return [u.name, u.phone || '-', u.pin || '-', ROLES[u.role] || u.role, b];
+  }));
+}
+function drawImports() {
+  table('imports', ['الملف','المواد',''], data.imports.map(f => {
+    const b = document.createElement('button'); b.textContent = 'حذف';
+    b.onclick = () => confirm('تحذف "' + f.name + '" وأعداده؟ إذا صدرت من مواده شيئاً فراجع الأرصدة بعدها') &&
+      run('deleteImport', [f.batch], () => say('تم الحذف، تقدر تضيف ملفاً جديداً'));
+    return [f.name, f.count, b];
+  }));
+}
+/** يوحّد الحروف والأرقام حتى يسهل البحث */
+const plain = s => digits(String(s)).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim().toLowerCase();
+const digits = s => s.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.');
+const picked = () => data.stock.filter(x => (!$('sv').value || x.store === $('sv').value) && x.item.includes($('sq').value.trim()));
+let typed = {};
+function table(target, heads, rows) {
+  const t = document.createElement('table'), h = el('tr', '', t);
+  heads.forEach(x => el('th', x, h));
+  rows.forEach(cells => { const r = el('tr', '', t); cells.forEach(v => {
+    const td = el('td', '', r); if (v instanceof Node) td.append(v); else td.textContent = v; }); });
+  $(target).replaceChildren(t);
+}
+const counted = x => data.counts[x.store + '|' + x.item];
+function drawStock() {
+  if (data.me.role === 'محاسب') return table('stock', ['الرقم','المادة','الفعلي','الرصيد','الفرق'], picked().map(x => {
+    const k = counted(x);
+    return [codeOf(x), nameOf(x), k ? k.qty + ' (' + k.date + '، ' + k.by + ')' : 'لم يُجرد', x.bal,
+      k ? +(k.qty - k.book).toFixed(3) : ''];
+  }));
+  table('stock', ['الرقم','المادة','العدد الموجود'], picked().map(x => {
+    const i = document.createElement('input'), key = x.store + '|' + x.item;
+    i.inputMode = 'decimal'; i.value = typed[key] ? typed[key].qty : '';
+    i.oninput = () => typed[key] = { store: x.store, item: x.item, qty: digits(i.value.trim()) };
+    return [codeOf(x), nameOf(x), i];
+  }));
+}
+function saveCounts() {
+  const list = Object.values(typed).filter(x => x.qty !== '' && Number(x.qty) >= 0);
+  if (!list.length) return say('اكتب العدد الموجود أولاً');
+  run('addCounts', [list, 'j' + Date.now()], () => { typed = {}; drawStock(); say('تم حفظ الجرد ✅'); });
+}
+function drawRec() {
+  table('rec', ['التاريخ','المستند','المادة','العدد'], data.receipts.map(r => [r.date, r.doc, r.item + ' (' + label(r.store) + ')', r.qty]));
+}
+function exportStock() {
+  if (!window.XLSX) return say('لم يتم تحميل قارئ Excel، حدّث الصفحة');
+  const rows = picked().map(x => {
+    const w = data.stores.find(s => s.id === x.store) || { num: x.store, name: '' }, p = x.item.split(' - ');
+    const k = counted(x);
+    return [w.num, w.name, p[0], p.slice(1).join(' - '), x.bal, k ? k.qty : '', k ? +(k.qty - k.book).toFixed(3) : '', k ? k.date : '', k ? k.by : ''];
+  });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['رقم المخزن','اسم المخزن','الرقم المخزني','اسم المادة','الرصيد','العدد الفعلي','الفرق وقت الجرد','تاريخ الجرد','الذي جرد'], ...rows]), 'الجرد');
+  XLSX.writeFile(wb, 'الجرد.xlsx');
+}
+function importFile() {
+  const f = $('xf').files[0], store = $('xs').value;
+  if (!f) return say('اختر ملف Excel');
+  if (!window.XLSX) return say('لم يتم تحميل قارئ Excel، حدّث الصفحة');
+  f.arrayBuffer().then(b => {
+    const wb = XLSX.read(b, { type: 'array' });
+    const all = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }).filter(r => r.length);
+    const cell = (r, i) => String(r[i] === undefined ? '' : r[i]).trim();
+    const k = store === '*' ? 1 : 0;
+    const list = all.map(r => ({ store: k ? digits(cell(r, 0)) : '', code: digits(cell(r, k)), item: cell(r, k + 1), qty: digits(cell(r, k + 2)) }))
+      .filter(x => x.code && x.item && x.qty !== '' && Number(x.qty) >= 0);
+    if (!list.length) return say('لم أجد مواد في الملف');
+    if (confirm('استيراد ' + list.length + ' سطر إلى ' + (k ? 'كل المخازن' : label(store)) + '؟ أسطر متروكة: ' + (all.length - list.length)))
+      run('importStock', [store, list, f.name], () => { $('xf').value = ''; say('تم الاستيراد ✅'); });
+  }).catch(() => say('تعذرت قراءة الملف'));
+}
+function pickStore() {
+  const w = data.stores.find(x => x.id === $('wl').value) || { num: '', name: '' };
+  $('wn').value = w.num; $('wt').value = w.name;
+}
+function saveStore() {
+  run('saveStore', [$('wl').value, $('wn').value, $('wt').value], () => { $('wn').value = $('wt').value = ''; say('تم الحفظ ✅'); });
+}
+function pickUser() {
+  const u = data.users.find(x => x.name === $('ul').value);
+  $('un').value = u ? u.name : ''; $('up').value = u ? u.pin : ''; $('uh').value = u ? u.phone : '';
+  if (u) $('ur').value = u.role;
+}
+function saveUser(remove) {
+  const old = $('ul').value;
+  if (remove && (!old || !confirm('تحذف المستخدم ' + old + '؟'))) return;
+  const u = remove ? null : { name: $('un').value, phone: digits($('uh').value.trim()), pin: digits($('up').value), role: $('ur').value };
+  say('لحظة...');
+  api('saveUser', [old, u]).then(r => {
+    cred = r.cred; data = r.data; remember(data); show(); $('un').value = $('up').value = $('uh').value = ''; say('تم ✅');
+  }).catch(e => say(e.offline ? 'إدارة المستخدمين تحتاج إنترنت' : arabic(e)));
+}
+function el(tag, text, parent, cls) {
+  const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; parent.append(e); return e;
+}
+function draw() {
+  const q = $('q').value.trim();
+  const rows = data.rows.filter(r => (!q || [r.item, r.keeper, r.to, r.date].join(' ').includes(q))
+    && (!$('st').value || r.store === $('st').value) && (!$('sf').value || r.state === $('sf').value));
+  $('list').replaceChildren();
+  if (!rows.length) el('p', 'لا توجد سجلات', $('list'));
+  rows.forEach(r => {
+    const b = el('div', '', $('list'), 'row ' + r.state);
+    el('b', r.item + '، العدد ' + r.qty + (r.back ? '، الراجع ' + r.back : ''), b);
+    el('small', 'مستند الإصدار: ' + (r.doc || '-') + ' | تاريخ الإصدار: ' + (r.docDate || '-'), b);
+    if (data.me.role === 'مسؤول') el('small', 'المستلم: ' + (r.to || '-'), b);
+    el('small', label(r.store) + ' | ' + r.keeper, b);
+    el('small', r.date + ' | ' + r.state + (r.note ? ': ' + r.note : '') + (r.by ? ' | طابقه: ' + r.by : ''), b);
+    const bar = el('div', '', b, 'bar');
+    if (data.me.role === 'مسؤول' && r.state !== 'ملغي' && r.back < r.qty)
+      el('button', 'راجع', bar, 'alt').onclick = () => {
+        const n = prompt('كم العدد الراجع؟');
+        if (n !== null) run('addReturn', [r.id, digits(n.trim()), 'b' + Date.now()], () => say('تم تسجيل الراجع ✅'));
+      };
+    if (data.me.role === 'مسؤول' && r.state !== 'ملغي' && !r.back)
+      el('button', 'إلغاء', bar, 'alt').onclick = () => confirm('تلغي هذا السجل؟') && run('setState', [r.id, 'ملغي', '']);
+    if (r.canEdit) {
+      el('button', 'تعديل', bar, 'alt').onclick = () => editForm(b, r);
+      el('button', 'حذف', bar, 'alt').onclick = () =>
+        confirm('⚠️ تنبيه: سيتم حذف هذه الحركة\n\nالمادة: ' + r.item + '\nالعدد: ' + r.qty + '\nالمستلم: ' + (r.to || '-') + '\n\nهل أنت متأكد؟') &&
+        run('deleteMove', [r.id], () => say('تم الحذف ✅'));
+    }
+    if (data.me.role === 'محاسب' && r.state !== 'ملغي') {
+      el('button', 'مطابق', bar).onclick = () => run('setState', [r.id, 'مطابق', '']);
+      el('button', 'فرق', bar, 'alt').onclick = () => {
+        const n = prompt('اكتب سبب الفرق'); if (n !== null) run('setState', [r.id, 'فرق', n]);
+      };
+    }
+  });
+}
+/** نموذج تعديل يظهر داخل بطاقة الحركة، والضغط على تعديل مرة ثانية يغلقه */
+function editForm(card, r) {
+  const open = card.querySelector('.edit');
+  if (open) return open.remove();
+  const f = el('div', '', card, 'edit');
+  const field = (title, value) => { const i = el('input', '', el('label', title, f)); i.value = value; i.autocomplete = 'off'; return i; };
+  const item = field('المادة (اكتب الرقم أو الاسم)', r.item), qty = field('العدد', r.qty), to = field('من المستلم', r.to || '');
+  item.setAttribute('list', 'items');
+  item.onfocus = () => item.select();
+  qty.inputMode = 'decimal';
+  el('button', 'حفظ التعديل', f, 'big').onclick = () => {
+    const name = item.value.trim(), n = digits(qty.value.trim());
+    const found = data.stock.filter(x => x.item === name);
+    const x = found.find(y => y.store === r.store) || found[0];
+    if (!x) return say('اختر المادة من القائمة');
+    if (!(Number(n) > 0) || !to.value.trim()) return say('اكتب العدد والمستلم');
+    run('editMove', [r.id, x.store, x.item, n, to.value.trim()], () => say('تم التعديل ✅'));
+  };
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script></body></html>
